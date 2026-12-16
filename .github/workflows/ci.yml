@@ -17,6 +17,8 @@ jobs:
       - run: npm ci
       - name: Lint
         run: npm run lint
+      - name: Check citation scoring without API keys
+        run: npm run verify:check
       - name: Build
         run: npm run build
       - name: Retrieval eval + recall gate (keyless lexical path)

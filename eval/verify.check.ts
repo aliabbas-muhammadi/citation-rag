@@ -29,7 +29,7 @@ async function main() {
   const ans = answer([
     seg("Statement A is supported by one good span.", "GOOD span for A"), // recall 1, 1 relevant cite
     seg("Statement B has a padding citation.", "GOOD span for B", "irrelevant bad span"), // recall 1, 1 of 2 relevant
-    seg("Statement C cites a span that does not support it.", "bad span"), // recall 0, lone cite stays relevant
+    seg("Statement C cites a span that does not support it.", "bad span"), // recall 0, no precision credit
     seg("This is a long uncited statement that should be flagged for transparency only."), // uncited (>=40 chars)
     seg(" and also"), // short connective — ignored entirely
   ]);
@@ -41,7 +41,26 @@ async function main() {
   assert.equal(s.nCitations, 4, "4 citations total");
   assert.equal(s.nUncited, 1, "1 substantive uncited statement");
   assert.ok(near(s.recall, 2 / 3), `recall 2/3, got ${s.recall}`);
-  assert.ok(near(s.precision, 3 / 4), `precision 3/4, got ${s.precision}`); // padding citation in B penalized
+  assert.ok(near(s.precision, 2 / 4), `precision 2/4, got ${s.precision}`); // padding in B and unsupported citation in C
+
+  for (const spans of [["bad"], ["bad", "also bad"]]) {
+    let calls = 0;
+    const bad = await scoreCitations(answer([seg("Unsupported", ...spans)]), async (claim, evidence) => {
+      calls += 1;
+      return mock(claim, evidence);
+    });
+    assert.equal(bad.precision, 0);
+    assert.equal(bad.recall, 0);
+    assert.equal(bad.nCitations, spans.length);
+    assert.equal(calls, 1, "unsupported evidence needs only a joint check");
+  }
+
+  // Neither span suffices alone, but both are necessary.
+  const joint = await scoreCitations(answer([seg("Both facts", "A", "B")]), async (_, evidence) =>
+    evidence === "A\n\nB" ? { label: "supported", score: 1 } : { label: "partial", score: 0.5 },
+  );
+  assert.equal(joint.precision, 1);
+  assert.equal(joint.recall, 1);
 
   // Cohen's kappa: perfect agreement = 1; chance-level agreement = 0.
   assert.ok(near(cohenKappa([true, false, true], [true, false, true]), 1), "kappa perfect = 1");
