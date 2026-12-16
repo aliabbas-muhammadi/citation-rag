@@ -26,7 +26,7 @@ import { embedQuery, denseRank, hasEmbeddingIndex } from "@/lib/rag/embeddings";
 import { reciprocalRankFusion, capPerSource } from "@/lib/rag/rrf";
 import { sourceKey } from "@/lib/rag/corpus";
 import { generateAnswer } from "@/lib/rag/generate";
-import { scoreCitations, measureVerifier, type CitationScore, type LabeledPair } from "@/lib/rag/verify";
+import { scoreCitations, summarizeCitations, measureVerifier, type CitationScore, type LabeledPair } from "@/lib/rag/verify";
 import { claudeEntailer } from "@/lib/rag/entail";
 import citationLabels from "./citation-labels.json";
 
@@ -330,7 +330,7 @@ async function faithfulness() {
       }
     }
   } else {
-    console.log("no answers scored");
+    console.log("citation means unavailable (no cited answers)");
   }
 
   // Abstain accuracy: out-of-corpus questions must decline (same shipped path).
@@ -371,11 +371,7 @@ async function citationVerification() {
   }
 
   // Step 2 — citation precision/recall over the in-corpus answers.
-  let pSum = 0;
-  let rSum = 0;
-  let answered = 0;
-  let uncited = 0;
-  let cites = 0;
+  const scores: CitationScore[] = [];
   for (const g of inCorpus) {
     const ans = await generateAnswer(g.question, sourcesFor(await rankings(g.question)));
     if (ans.abstained) {
@@ -383,26 +379,28 @@ async function citationVerification() {
       continue;
     }
     const s: CitationScore = await scoreCitations(ans, verify);
-    if (s.nStatements === 0) continue;
-    pSum += s.precision;
-    rSum += s.recall;
-    answered += 1;
-    uncited += s.nUncited;
-    cites += s.nCitations;
+    scores.push(s);
+    if (s.nStatements === 0) {
+      console.log(`no citations  uncited=${s.nUncited}  ${g.question}`);
+      continue;
+    }
     console.log(
       `prec=${s.precision.toFixed(2)} rec=${s.recall.toFixed(2)} cites=${s.nCitations} uncited=${s.nUncited}  ${g.question}`,
     );
   }
   console.log("-".repeat(64));
-  if (answered) {
-    console.log(`mean citation precision = ${(pSum / answered).toFixed(3)}`);
-    console.log(
-      `mean citation recall    = ${(rSum / answered).toFixed(3)}   ` +
-        `(${cites} citations across ${answered} answers, ${uncited} uncited substantive statements)`,
-    );
+  const summary = summarizeCitations(scores);
+  console.log(
+    `Answers with citations = ${summary.withCitations}/${summary.answered}   abstentions = ${inCorpus.length - summary.answered}   ` +
+      `citations = ${summary.citations}   uncited substantive statements = ${summary.uncited}`,
+  );
+  if (summary.precision !== null && summary.recall !== null) {
+    console.log("Means over answers with citations only");
+    console.log(`mean citation precision = ${summary.precision.toFixed(3)}`);
+    console.log(`mean citation recall    = ${summary.recall.toFixed(3)}`);
     console.log(`verifier kappa vs humans = ${rel.kappa.toFixed(3)} — the citation numbers are only as trustworthy as this.`);
   } else {
-    console.log("no answers scored");
+    console.log("citation means unavailable (no cited answers)");
   }
 }
 

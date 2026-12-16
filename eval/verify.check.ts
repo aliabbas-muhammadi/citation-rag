@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import type { RagAnswer, Passage } from "@/lib/rag/types";
-import { scoreCitations, cohenKappa, type Entailer } from "@/lib/rag/verify";
+import { scoreCitations, summarizeCitations, cohenKappa, type Entailer } from "@/lib/rag/verify";
 
 const mock: Entailer = async (_claim, evidence) =>
   evidence.includes("GOOD") ? { label: "supported", score: 1 } : { label: "unsupported", score: 0 };
@@ -43,6 +43,20 @@ async function main() {
   assert.ok(near(s.recall, 2 / 3), `recall 2/3, got ${s.recall}`);
   assert.ok(near(s.precision, 2 / 4), `precision 2/4, got ${s.precision}`); // padding in B and unsupported citation in C
 
+  const missing = await scoreCitations(
+    answer([seg("An entire substantive answer without usable evidence.", "  ")]),
+    async () => assert.fail("no evidence to verify"),
+  );
+  assert.deepEqual(summarizeCitations([s, missing]), {
+    answered: 2, withCitations: 1, citations: 4, uncited: 2, precision: 0.5, recall: 2 / 3,
+  });
+  assert.deepEqual(summarizeCitations([missing]), {
+    answered: 1, withCitations: 0, citations: 0, uncited: 1, precision: null, recall: null,
+  });
+  assert.deepEqual(summarizeCitations([]), {
+    answered: 0, withCitations: 0, citations: 0, uncited: 0, precision: null, recall: null,
+  });
+
   for (const spans of [["bad"], ["bad", "also bad"]]) {
     let calls = 0;
     const bad = await scoreCitations(answer([seg("Unsupported", ...spans)]), async (claim, evidence) => {
@@ -67,6 +81,8 @@ async function main() {
   assert.ok(near(cohenKappa([true, false, true, false], [true, false, false, true]), 0), "kappa chance = 0");
 
   console.log("verify.check: OK");
+  const mixed = summarizeCitations([s, missing]);
+  console.log(`  Answers with citations = ${mixed.withCitations}/${mixed.answered}   uncited substantive statements = ${mixed.uncited}`);
   console.log(`  recall=${s.recall.toFixed(3)} precision=${s.precision.toFixed(3)} ` +
     `nStatements=${s.nStatements} nCitations=${s.nCitations} nUncited=${s.nUncited}`);
 }

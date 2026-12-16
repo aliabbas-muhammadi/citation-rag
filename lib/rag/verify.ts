@@ -110,6 +110,19 @@ export async function scoreCitations(
   };
 }
 
+/** Track coverage across every non-abstention, including answers without usable citations. */
+export function summarizeCitations(scores: readonly CitationScore[]) {
+  const cited = scores.filter((s) => s.nStatements > 0);
+  return {
+    answered: scores.length,
+    withCitations: cited.length,
+    citations: scores.reduce((sum, s) => sum + s.nCitations, 0),
+    uncited: scores.reduce((sum, s) => sum + s.nUncited, 0),
+    precision: cited.length ? cited.reduce((sum, s) => sum + s.precision, 0) / cited.length : null,
+    recall: cited.length ? cited.reduce((sum, s) => sum + s.recall, 0) / cited.length : null,
+  };
+}
+
 /** Per-claim label for the UI badge (Phase 2): supported / partial / unsupported. */
 export async function labelStatements(
   ans: RagAnswer,
