@@ -113,6 +113,15 @@ npm run build:corpus
 OPENAI_API_KEY=sk-... npm run embed
 ```
 
+### Reading the citation report
+
+Try `npm run verify:check` without API keys. In the mixed example, one answer
+has four citations and one has none. Both contain a substantive uncited
+statement. The report counts **1/2 answers with citations** and **2 uncited
+statements**. Precision (0.50) and recall (0.67) describe the cited answer
+only. Read those means alongside coverage. Abstentions are counted separately,
+and a run with no cited answers has no precision or recall mean.
+
 ## Going to production (the real corpus)
 
 `lib/rag/corpus.ts` keeps a `SupabaseCorpus` stub for the production path:
