@@ -8,9 +8,9 @@
  * Metrics follow ALCE (Gao et al., EMNLP 2023, arXiv:2305.14627):
  *   - citation RECALL:    a statement is supported iff its cited spans, taken
  *                         together, entail it.
- *   - citation PRECISION: a citation is *irrelevant* iff it alone does not entail
- *                         the statement AND removing it doesn't break support
- *                         (i.e. it's padding). Precision = relevant / total.
+ *   - citation PRECISION: unsupported statements earn no credit. For supported
+ *                         statements, count spans that suffice alone or are
+ *                         necessary for joint support. Divide by all citations.
  * Report both — precision alone is gameable by under-citing.
  *
  * The verifier itself is fallible (attribution judging tops out well below 100%,
@@ -82,17 +82,22 @@ export async function scoreCitations(
 
   for (const s of cited) {
     const all = s.evidences.join("\n\n");
-    if (entails(await entail(s.claim, all))) recallHits += 1;
+    totalCites += s.evidences.length;
+    if (!entails(await entail(s.claim, all))) continue;
+    recallHits += 1;
+
+    if (s.evidences.length === 1) {
+      relevantCites += 1;
+      continue;
+    }
 
     for (let i = 0; i < s.evidences.length; i += 1) {
-      totalCites += 1;
-      const alone = entails(await entail(s.claim, s.evidences[i]));
-      // Single citation can't be redundant: removing it always breaks support.
+      if (entails(await entail(s.claim, s.evidences[i]))) {
+        relevantCites += 1;
+        continue;
+      }
       const rest = s.evidences.filter((_, j) => j !== i);
-      const restEntails = rest.length > 0 && entails(await entail(s.claim, rest.join("\n\n")));
-      // Irrelevant (padding) iff it alone doesn't support AND the rest still does.
-      const irrelevant = !alone && restEntails;
-      if (!irrelevant) relevantCites += 1;
+      if (!entails(await entail(s.claim, rest.join("\n\n")))) relevantCites += 1;
     }
   }
 
