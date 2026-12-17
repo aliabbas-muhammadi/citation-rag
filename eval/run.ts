@@ -364,9 +364,11 @@ async function citationVerification() {
   const rel = await measureVerifier(citationLabels as LabeledPair[], verify);
   console.log(
     `verifier reliability on ${rel.n} human-labeled pairs: ` +
-      `accuracy=${rel.accuracy.toFixed(3)}  kappa=${rel.kappa.toFixed(3)}`,
+      `accuracy=${rel.accuracy.toFixed(3)}  kappa=${rel.kappa?.toFixed(3) ?? "N/A"}`,
   );
-  if (rel.kappa < 0.6) {
+  if (rel.kappa === null) {
+    console.log("Verifier kappa is undefined. Check the sample size and label distribution.");
+  } else if (rel.kappa < 0.6) {
     console.log("note: verifier kappa < 0.60 (archaic-English domain shift?) — treat citation numbers as directional.");
   }
 
@@ -398,7 +400,7 @@ async function citationVerification() {
     console.log("Means over answers with citations only");
     console.log(`mean citation precision = ${summary.precision.toFixed(3)}`);
     console.log(`mean citation recall    = ${summary.recall.toFixed(3)}`);
-    console.log(`verifier kappa vs humans = ${rel.kappa.toFixed(3)} — the citation numbers are only as trustworthy as this.`);
+    console.log(`verifier kappa vs humans = ${rel.kappa?.toFixed(3) ?? "N/A"} — the citation numbers are only as trustworthy as this.`);
   } else {
     console.log("citation means unavailable (no cited answers)");
   }

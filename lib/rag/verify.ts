@@ -153,13 +153,14 @@ export type Agreement = {
   n: number;
   accuracy: number;
   /** Cohen's kappa vs. the human labels (chance-corrected agreement). */
-  kappa: number;
+  kappa: number | null;
 };
 
-/** Cohen's kappa for two binary label vectors (true = supported). */
-export function cohenKappa(gold: boolean[], pred: boolean[]): number {
+/** Cohen's kappa for two binary label vectors. Null when no pairs or no chance-adjusted variation. */
+export function cohenKappa(gold: boolean[], pred: boolean[]): number | null {
+  if (gold.length !== pred.length) throw new RangeError("Expected one prediction per gold label");
   const n = gold.length;
-  if (n === 0) return 0;
+  if (n === 0) return null;
   let agree = 0;
   let goldYes = 0;
   let predYes = 0;
@@ -172,7 +173,7 @@ export function cohenKappa(gold: boolean[], pred: boolean[]): number {
   const pYes = (goldYes / n) * (predYes / n);
   const pNo = (1 - goldYes / n) * (1 - predYes / n);
   const pe = pYes + pNo;
-  return pe === 1 ? 1 : (po - pe) / (1 - pe);
+  return pe === 1 ? null : (po - pe) / (1 - pe);
 }
 
 /** Run the verifier over a labeled slice and report accuracy + kappa. */

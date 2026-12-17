@@ -77,8 +77,15 @@ async function main() {
   assert.equal(joint.recall, 1);
 
   // Cohen's kappa: perfect agreement = 1; chance-level agreement = 0.
-  assert.ok(near(cohenKappa([true, false, true], [true, false, true]), 1), "kappa perfect = 1");
-  assert.ok(near(cohenKappa([true, false, true, false], [true, false, false, true]), 0), "kappa chance = 0");
+  assert.equal(cohenKappa([true, false, true], [true, false, true]), 1);
+  assert.equal(cohenKappa([true, false, true, false], [true, false, false, true]), 0);
+  assert.equal(cohenKappa([true, false], [false, true]), -1);
+  assert.equal(cohenKappa([true, true], [true, false]), 0);
+  assert.equal(cohenKappa([], []), null);
+  assert.equal(cohenKappa([true], [true]), null);
+  assert.equal(cohenKappa([false, false], [false, false]), null);
+  assert.throws(() => cohenKappa([true], []), RangeError);
+  assert.throws(() => cohenKappa([], [true]), RangeError);
 
   console.log("verify.check: OK");
   const mixed = summarizeCitations([s, missing]);
