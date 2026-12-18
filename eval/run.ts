@@ -18,6 +18,7 @@
  * gate (RECALL_GATE, default 0.85) so CI catches regressions.
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { recallAt, rerankedIds } from "./ranking";
 import golden from "./golden.json";
 import corpusData from "@/data/corpus.json";
 import type { Passage } from "@/lib/rag/types";
@@ -62,10 +63,6 @@ const haveDense = hasEmbeddingIndex() && !!process.env.OPENAI_API_KEY;
 const client = haveKey ? new Anthropic() : null;
 const HELPER_MODEL = process.env.JUDGE_MODEL || "claude-opus-4-8";
 
-function recallAt(ids: string[], relevant: Set<string>): number {
-  const hit = ids.slice(0, K).filter((id) => relevant.has(id)).length;
-  return hit / relevant.size;
-}
 function reciprocalRank(ids: string[], relevant: Set<string>): number {
   for (let i = 0; i < ids.length; i++) if (relevant.has(ids[i])) return 1 / (i + 1);
   return 0;
@@ -161,16 +158,7 @@ async function rerank(q: string, candIds: string[]): Promise<string[]> {
       "Output ONLY a JSON array of passage indices, best first, e.g. [3,0,7].",
     messages: [{ role: "user", content: `Question: ${q}\n\nPassages:\n${list}` }],
   });
-  try {
-    const raw = textOf(res);
-    const order = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1)) as number[];
-    const reordered = order.map((i) => candIds[i]).filter(Boolean);
-    // append any the model omitted, preserving fused order
-    for (const id of candIds) if (!reordered.includes(id)) reordered.push(id);
-    return reordered;
-  } catch {
-    return candIds;
-  }
+  return rerankedIds(textOf(res), candIds);
 }
 
 type Row = { mode: string; recall: number; mrr: number };
@@ -192,23 +180,23 @@ async function ablation(): Promise<number> {
     for (const m of ["lexical", "dense", "hybrid"]) {
       if (!modes.includes(m)) continue;
       const ids = rk[m].map((x) => x.id);
-      agg[m].r += recallAt(ids, rel);
+      agg[m].r += recallAt(ids, rel, K);
       agg[m].m += reciprocalRank(ids, rel);
     }
     if (modes.includes("hybrid+sourcecap")) {
       const ids = capPerSource(rk.hybrid, sourceOf, SOURCECAP_ARM).map((x) => x.id);
-      agg["hybrid+sourcecap"].r += recallAt(ids, rel);
+      agg["hybrid+sourcecap"].r += recallAt(ids, rel, K);
       agg["hybrid+sourcecap"].m += reciprocalRank(ids, rel);
     }
     if (modes.includes("hybrid+rewrite")) {
       const rq = await rewriteQuery(g.question);
       const ids = (await rankings(rq)).hybrid.map((x) => x.id);
-      agg["hybrid+rewrite"].r += recallAt(ids, rel);
+      agg["hybrid+rewrite"].r += recallAt(ids, rel, K);
       agg["hybrid+rewrite"].m += reciprocalRank(ids, rel);
     }
     if (modes.includes("hybrid+rerank")) {
       const ids = await rerank(g.question, rk.hybrid.slice(0, 10).map((x) => x.id));
-      agg["hybrid+rerank"].r += recallAt(ids, rel);
+      agg["hybrid+rerank"].r += recallAt(ids, rel, K);
       agg["hybrid+rerank"].m += reciprocalRank(ids, rel);
     }
   }

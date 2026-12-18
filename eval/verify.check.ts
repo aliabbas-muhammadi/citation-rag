@@ -6,6 +6,7 @@
  * Uses a mock entailer (evidence entails the claim iff it contains "GOOD") so the
  * ALCE recall/precision and kappa arithmetic is checked without any model calls.
  */
+import { recallAt, rerankedIds } from "./ranking";
 import assert from "node:assert/strict";
 import type { RagAnswer, Passage } from "@/lib/rag/types";
 import { scoreCitations, summarizeCitations, cohenKappa, type Entailer } from "@/lib/rag/verify";
@@ -26,6 +27,15 @@ const answer = (segments: RagAnswer["segments"]): RagAnswer => ({
 });
 
 async function main() {
+  const candidates = ["a", "b", "c"];
+  const repeated = rerankedIds("[1,1,1,1,1]", candidates);
+  assert.deepEqual(repeated, ["b", "a", "c"]);
+  assert.equal(recallAt(repeated, new Set(["b"]), 5), 1);
+  assert.equal(recallAt(["b", "b", "a", "c"], new Set(["b", "c"]), 3), 0.5);
+  assert.deepEqual(rerankedIds('[-1, 2, "0", 9, 1.5, 2]', candidates), ["c", "a", "b"]);
+  assert.deepEqual(rerankedIds("no ranking", candidates), candidates);
+  assert.deepEqual(rerankedIds("[2,0,1]", candidates), ["c", "a", "b"]);
+
   const ans = answer([
     seg("Statement A is supported by one good span.", "GOOD span for A"), // recall 1, 1 relevant cite
     seg("Statement B has a padding citation.", "GOOD span for B", "irrelevant bad span"), // recall 1, 1 of 2 relevant
