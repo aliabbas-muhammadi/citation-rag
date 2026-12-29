@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { AnswerSegment, Citation, Passage, RagAnswer } from "./types";
+import type { AnswerSegment, Citation, Incomplete, Passage, RagAnswer } from "./types";
 import { ABSTAIN_SENTINEL, SYSTEM_PROMPT, buildUserQuestion } from "./prompt";
 
 const MODEL = process.env.GENERATION_MODEL || "claude-opus-4-8";
@@ -21,6 +21,11 @@ function buildDocuments(sources: Passage[]): Anthropic.DocumentBlockParam[] {
 
 function buildContent(question: string, sources: Passage[]): Anthropic.ContentBlockParam[] {
   return [...buildDocuments(sources), { type: "text", text: buildUserQuestion(question) }];
+}
+
+function incompleteReason(stopReason: string | null): Incomplete | undefined {
+  if (stopReason === "end_turn") return undefined;
+  return stopReason === "refusal" ? "refused" : "truncated";
 }
 
 /** Map a raw char-location citation to our verifiable Citation, 1-based. */
@@ -46,6 +51,7 @@ export type StreamEvent =
   | {
       type: "done";
       abstained: boolean;
+      incomplete?: Incomplete;
       model: string;
       usage?: { inputTokens: number; outputTokens: number };
     };
@@ -142,6 +148,7 @@ export async function* streamAnswer(
   yield {
     type: "done",
     abstained,
+    incomplete: incompleteReason(final.stop_reason),
     model: final.model,
     usage: { inputTokens: final.usage.input_tokens, outputTokens: final.usage.output_tokens },
   };
@@ -201,6 +208,7 @@ export async function generateAnswer(
     segments: abstained ? [] : segments,
     sources,
     abstained,
+    incomplete: incompleteReason(response.stop_reason),
     model: response.model,
     usage: {
       inputTokens: response.usage.input_tokens,
@@ -222,7 +230,8 @@ function mockAnswer(sources: Passage[]): RagAnswer {
   return { segments, sources, abstained: false, model: "mock (no API key)" };
 }
 
-function firstSentence(text: string): string {
-  const m = text.match(/^.*?[.!?](\s|$)/);
+export function firstSentence(text: string): string {
+  // A period after a lone capital is an initial or an abbreviation ("U.S."), not an ending.
+  const m = text.match(/^.*?(?<!\b[A-Z])[.!?](\s|$)/);
   return (m ? m[0] : text).trim();
 }

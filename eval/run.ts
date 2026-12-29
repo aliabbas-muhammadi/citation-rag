@@ -278,6 +278,7 @@ async function faithfulness() {
       console.log(`abstained         ${g.question}`);
       continue;
     }
+    if (ans.incomplete) console.log(`${ans.incomplete.padEnd(18)}${g.question} (scored as is)`);
     const answerText = ans.segments.map((s) => s.text).join("");
     const sourcesText = sources.map((p, i) => `[${i + 1}] ${p.text}`).join("\n");
     const user = `SOURCES:\n${sourcesText}\n\nQUESTION: ${g.question}\nANSWER: ${answerText}`;

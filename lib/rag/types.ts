@@ -34,6 +34,8 @@ export type AnswerSegment = {
   citations: Citation[];
 };
 
+export type Incomplete = "refused" | "truncated";
+
 export type RagAnswer = {
   /** Ordered answer text; render segments in sequence with inline citations. */
   segments: AnswerSegment[];
@@ -41,6 +43,8 @@ export type RagAnswer = {
   sources: Passage[];
   /** True when the model declined because the sources didn't support an answer. */
   abstained: boolean;
+  /** Set when the model stopped before finishing the answer. */
+  incomplete?: Incomplete;
   model: string;
   usage?: { inputTokens: number; outputTokens: number };
 };
