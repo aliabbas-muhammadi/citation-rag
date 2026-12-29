@@ -49,7 +49,10 @@ export default function AskPage() {
   const [verifyStatus, setVerifyStatus] = useState<"idle" | "loading" | "done">("idle");
   const [verifyBackend, setVerifyBackend] = useState("");
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyCounts, setVerifyCounts] = useState<{ cited: number; checked: number } | null>(null);
+  const [incomplete, setIncomplete] = useState<"refused" | "truncated" | null>(null);
   const busy = useRef(false);
+  const verifyRequest = useRef<AbortController | null>(null);
 
   async function run(q: string) {
     const query = q.trim();
@@ -68,6 +71,10 @@ export default function AskPage() {
     setVerifyStatus("idle");
     setVerifyBackend("");
     setVerifyError(null);
+    setVerifyCounts(null);
+    setIncomplete(null);
+    // A verdict still on its way belongs to the previous answer.
+    verifyRequest.current?.abort();
 
     const segs: Segment[] = [];
     const flush = () =>
@@ -119,6 +126,7 @@ export default function AskPage() {
               break;
             case "done":
               setAbstained(ev.abstained);
+              setIncomplete(ev.incomplete ?? null);
               setMeta({ model: ev.model, usage: ev.usage });
               break;
             case "suggestions":
@@ -141,6 +149,8 @@ export default function AskPage() {
   // cited span actually entails its claim, then annotates the answer.
   async function verify() {
     if (verifyStatus === "loading") return;
+    const request = new AbortController();
+    verifyRequest.current = request;
     setVerifyStatus("loading");
     setVerifyError(null);
     try {
@@ -152,18 +162,21 @@ export default function AskPage() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ statements }),
+        signal: request.signal,
       });
       const data = await res.json().catch(() => ({}));
+      if (request.signal.aborted) return;
       if (res.ok && Array.isArray(data.labels)) {
         setVerifyLabels(data.labels);
         setVerifyBackend(typeof data.backend === "string" ? data.backend : "");
+        setVerifyCounts({ cited: data.cited, checked: data.checked });
       } else {
         setVerifyError(typeof data.error === "string" ? data.error : "verification failed — try again");
       }
     } catch {
-      setVerifyError("verification failed — try again");
+      if (!request.signal.aborted) setVerifyError("verification failed — try again");
     } finally {
-      setVerifyStatus("done");
+      if (!request.signal.aborted) setVerifyStatus("done");
     }
   }
 
@@ -301,6 +314,14 @@ export default function AskPage() {
             )
           )}
 
+          {status === "done" && incomplete && !abstained && (
+            <p className="mt-3 text-sm text-ink-muted" role="status">
+              {incomplete === "refused"
+                ? "The model declined to answer this question."
+                : "This answer was cut off before it finished. Try a narrower question."}
+            </p>
+          )}
+
           {status === "done" && hasAnswer && !abstained && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
@@ -315,9 +336,9 @@ export default function AskPage() {
                     ? "Re-verify citations"
                     : "Verify citations"}
               </button>
-              {verifyStatus === "done" && verifyBackend && !verifyError && (
+              {verifyStatus === "done" && verifyCounts && !verifyError && (
                 <span className="font-mono text-[0.62rem] text-ink-faint">
-                  each cited span checked for entailment · verifier: {verifyBackend}
+                  {verifyCounts.checked} of {verifyCounts.cited} cited claims checked for entailment · verifier: {verifyBackend}
                 </span>
               )}
               {verifyError && (

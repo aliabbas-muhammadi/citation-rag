@@ -2,40 +2,21 @@ import { retrieve } from "@/lib/rag/retrieve";
 import { streamAnswer } from "@/lib/rag/generate";
 import { getCachedEvents, setCachedEvents } from "@/lib/rag/cache";
 import { suggestFollowups } from "@/lib/rag/suggest";
+import { clientIp, createLimiter } from "@/lib/rag/rateLimit";
 
 // Node runtime: the corpus + Anthropic SDK aren't edge-compatible.
 export const runtime = "nodejs";
 
 const MAX_QUESTION_LEN = 600;
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX = 10; // requests per IP per window
+const RATE_MAX = 10; // requests per IP per minute
 
 const STREAM_HEADERS = {
   "Content-Type": "application/x-ndjson; charset=utf-8",
   "Cache-Control": "no-store",
 };
 
-// Best-effort, in-memory rate limit. This is a public demo calling paid APIs, so
-// it caps casual abuse / cost; it's per-instance (not shared across serverless
-// instances) — production would use a shared store (Redis/Upstash), which is the
-// same rate-limit + budget-cap concern noted for the real-corpus "Ask" feature.
-const hits = new Map<string, number[]>();
-
-function clientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  return xff ? xff.split(",")[0]!.trim() : "unknown";
-}
-
-function rateLimited(ip: string): boolean {
-  const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-  recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 5000) {
-    for (const [k, v] of hits) if (v.every((t) => now - t >= RATE_WINDOW_MS)) hits.delete(k);
-  }
-  return recent.length > RATE_MAX;
-}
+// This is a public demo calling paid APIs, so cap casual abuse and cost.
+const allow = createLimiter(RATE_MAX);
 
 const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), {
@@ -49,7 +30,7 @@ const json = (body: unknown, status: number) =>
  * `citation` events as the model produces them, then a final `done` event.
  */
 export async function POST(req: Request) {
-  if (rateLimited(clientIp(req))) {
+  if (!allow(clientIp(req))) {
     return json({ error: "Rate limit exceeded — try again in a moment." }, 429);
   }
 
@@ -97,23 +78,31 @@ export async function POST(req: Request) {
         send({ type: "sources", sources });
         // req.signal aborts generation if the client disconnects (saves cost).
         let abstained = false;
+        let incomplete = false;
         for await (const ev of streamAnswer(question, sources, req.signal)) {
-          if (ev.type === "done") abstained = ev.abstained;
+          if (ev.type === "done") {
+            abstained = ev.abstained;
+            incomplete = ev.incomplete !== undefined;
+          }
           send(ev);
         }
         // Off the critical path (after the answer is fully streamed): fail-soft
         // follow-up suggestions on a grounded answer.
-        if (!abstained) {
+        if (!abstained && !incomplete) {
           const suggestions = await suggestFollowups(question, sources);
           if (suggestions.length) send({ type: "suggestions", suggestions });
         }
-        // Cache the complete, successful exchange for cheap replay.
-        setCachedEvents(question, collected);
+        // Only a finished answer is worth replaying to the next person who asks.
+        if (!incomplete) setCachedEvents(question, collected);
       } catch (err) {
-        if (!(err instanceof Error && err.name === "AbortError")) {
+        // The SDK's own abort error is not named "AbortError", so ask the signal.
+        if (!req.signal.aborted) {
+          // Provider errors can name the account's billing state; keep them in the logs.
+          console.error("ask failed", err);
           send({
             type: "error",
-            message: err instanceof Error ? err.message : "generation failed",
+            message:
+              "Live answers are unavailable right now. The source and evaluation results are on GitHub.",
           });
         }
         // Aborted / errored exchanges are not cached.
