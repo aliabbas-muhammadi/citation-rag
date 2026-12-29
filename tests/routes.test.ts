@@ -79,6 +79,15 @@ for (const [stopReason, incomplete, callsForTwoAsks] of [
   });
 }
 
+test("a provider failure never shows the provider's own message to a visitor", async () => {
+  mode = "verifier-down";
+  const { POST } = await import("@/app/api/ask/route");
+  const text = await (await POST(post({ question: "What does the provider say when it is down?" }))).text();
+  const error = text.trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.type === "error");
+  assert.match(error.message, /unavailable right now/);
+  assert.doesNotMatch(text, /authentication_error/);
+});
+
 test("uncited statements do not use up the citation check limit", async () => {
   mode = "verifier-ok";
   const statements = Array.from({ length: 30 }, (_, i) => ({ text: `claim ${i}`, evidences: i % 2 ? ["span"] : [] }));

@@ -96,9 +96,12 @@ export async function POST(req: Request) {
         if (!incomplete) setCachedEvents(question, collected);
       } catch (err) {
         if (!(err instanceof Error && err.name === "AbortError")) {
+          // Provider errors can name the account's billing state; keep them in the logs.
+          console.error("ask failed", err);
           send({
             type: "error",
-            message: err instanceof Error ? err.message : "generation failed",
+            message:
+              "Live answers are unavailable right now. The source and evaluation results are on GitHub.",
           });
         }
         // Aborted / errored exchanges are not cached.
