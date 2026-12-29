@@ -95,7 +95,8 @@ export async function POST(req: Request) {
         // Only a finished answer is worth replaying to the next person who asks.
         if (!incomplete) setCachedEvents(question, collected);
       } catch (err) {
-        if (!(err instanceof Error && err.name === "AbortError")) {
+        // The SDK's own abort error is not named "AbortError", so ask the signal.
+        if (!req.signal.aborted) {
           // Provider errors can name the account's billing state; keep them in the logs.
           console.error("ask failed", err);
           send({
